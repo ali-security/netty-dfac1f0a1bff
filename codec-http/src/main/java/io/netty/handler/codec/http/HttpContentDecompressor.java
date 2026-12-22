@@ -25,12 +25,13 @@ import static io.netty.handler.codec.http.HttpHeaderValues.ZSTD;
 
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.compression.Brotli;
-import io.netty.handler.codec.compression.BrotliDecoder;
 import io.netty.handler.codec.compression.SnappyFrameDecoder;
 import io.netty.handler.codec.compression.ZlibCodecFactory;
+import io.netty.handler.codec.compression.ZlibDecoder;
 import io.netty.handler.codec.compression.ZlibWrapper;
 import io.netty.handler.codec.compression.Zstd;
-import io.netty.handler.codec.compression.ZstdDecoder;
+import io.netty.util.internal.PlatformDependent;
+import io.netty.util.internal.SystemPropertyUtil;
 
 /**
  * Decompresses an {@link HttpMessage} and an {@link HttpContent} compressed in
@@ -38,6 +39,13 @@ import io.netty.handler.codec.compression.ZstdDecoder;
  * handler modifies the message, please refer to {@link HttpContentDecoder}.
  */
 public class HttpContentDecompressor extends HttpContentDecoder {
+
+    /**
+     * Mirrors the decoder selection {@link ZlibCodecFactory} does internally, see
+     * {@code -Dio.netty.noJdkZlibDecoder}.
+     */
+    private static final boolean NO_JDK_ZLIB_DECODER = SystemPropertyUtil.getBoolean(
+            "io.netty.noJdkZlibDecoder", PlatformDependent.javaVersion() < 7);
 
     private final boolean strict;
 
@@ -63,18 +71,18 @@ public class HttpContentDecompressor extends HttpContentDecoder {
         if (GZIP.contentEqualsIgnoreCase(contentEncoding) ||
             X_GZIP.contentEqualsIgnoreCase(contentEncoding)) {
             return new EmbeddedChannel(ctx.channel().id(), ctx.channel().metadata().hasDisconnect(),
-                    ctx.channel().config(), ZlibCodecFactory.newZlibDecoder(ZlibWrapper.GZIP));
+                    ctx.channel().config(), newZlibDecoder(ZlibWrapper.GZIP));
         }
         if (DEFLATE.contentEqualsIgnoreCase(contentEncoding) ||
             X_DEFLATE.contentEqualsIgnoreCase(contentEncoding)) {
             final ZlibWrapper wrapper = strict ? ZlibWrapper.ZLIB : ZlibWrapper.ZLIB_OR_NONE;
             // To be strict, 'deflate' means ZLIB, but some servers were not implemented correctly.
             return new EmbeddedChannel(ctx.channel().id(), ctx.channel().metadata().hasDisconnect(),
-                    ctx.channel().config(), ZlibCodecFactory.newZlibDecoder(wrapper));
+                    ctx.channel().config(), newZlibDecoder(wrapper));
         }
         if (Brotli.isAvailable() && BR.contentEqualsIgnoreCase(contentEncoding)) {
             return new EmbeddedChannel(ctx.channel().id(), ctx.channel().metadata().hasDisconnect(),
-              ctx.channel().config(), new BrotliDecoder());
+              ctx.channel().config(), new HttpBrotliDecoder());
         }
 
         if (SNAPPY.contentEqualsIgnoreCase(contentEncoding)) {
@@ -84,10 +92,22 @@ public class HttpContentDecompressor extends HttpContentDecoder {
 
         if (Zstd.isAvailable() && ZSTD.contentEqualsIgnoreCase(contentEncoding)) {
             return new EmbeddedChannel(ctx.channel().id(), ctx.channel().metadata().hasDisconnect(),
-                    ctx.channel().config(), new ZstdDecoder());
+                    ctx.channel().config(), new HttpZstdDecoder());
         }
 
         // 'identity' or unsupported
         return null;
+    }
+
+    /**
+     * Creates the {@link ZlibDecoder} used for {@code gzip} / {@code deflate}, choosing between the JDK and the
+     * JZlib based implementation like {@link ZlibCodecFactory} does. The decoders forward their output in bounded
+     * buffers as it is produced, so the whole expansion of an input chunk is never held in memory at once.
+     */
+    private static ZlibDecoder newZlibDecoder(ZlibWrapper wrapper) {
+        if (PlatformDependent.javaVersion() < 7 || NO_JDK_ZLIB_DECODER) {
+            return new HttpJZlibDecoder(wrapper);
+        }
+        return new HttpJdkZlibDecoder(wrapper, true);
     }
 }
