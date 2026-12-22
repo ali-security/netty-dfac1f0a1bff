@@ -33,8 +33,9 @@ import java.util.zip.Inflater;
  * Decompresses a {@link ByteBuf} using the inflate algorithm for {@link HttpContentDecompressor}.
  * <p>
  * Works like {@link JdkZlibDecoder}, but forwards the decompressed bytes in buffers of at most
- * {@link HttpDecompressionOutput#MAX_BUFFER_SIZE} bytes as soon as they are produced, instead of holding
- * the whole expansion of an input chunk in memory before it is passed on.
+ * {@link HttpDecompressionOutput#MAX_BUFFER_SIZE} bytes (or of at most the configured {@code maxAllocation}, if
+ * smaller) as soon as they are produced, instead of holding the whole expansion of an input chunk in memory
+ * before it is passed on.
  */
 final class HttpJdkZlibDecoder extends ZlibDecoder {
     private static final int FHCRC = 0x02;
@@ -51,7 +52,7 @@ final class HttpJdkZlibDecoder extends ZlibDecoder {
      */
     private static final int MIN_OUTPUT_BUFFER_SIZE = 512;
 
-    private final HttpDecompressionOutput output = new HttpDecompressionOutput();
+    private final HttpDecompressionOutput output;
     private Inflater inflater;
 
     // GZIP related
@@ -78,8 +79,18 @@ final class HttpJdkZlibDecoder extends ZlibDecoder {
     private boolean decideZlibOrNone;
 
     HttpJdkZlibDecoder(ZlibWrapper wrapper, boolean decompressConcatenated) {
+        this(wrapper, decompressConcatenated, 0);
+    }
+
+    /**
+     * @param maxAllocation maximum size, in bytes, of each decompressed buffer forwarded downstream. Must be
+     *                      &gt;= 0. If zero, {@link HttpDecompressionOutput#MAX_BUFFER_SIZE} is used.
+     */
+    HttpJdkZlibDecoder(ZlibWrapper wrapper, boolean decompressConcatenated, int maxAllocation) {
+        super(maxAllocation);
         ObjectUtil.checkNotNull(wrapper, "wrapper");
 
+        output = new HttpDecompressionOutput(maxAllocation);
         this.decompressConcatenated = decompressConcatenated;
         switch (wrapper) {
             case GZIP:

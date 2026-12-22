@@ -30,8 +30,9 @@ import java.util.List;
  * Decompresses a {@link ByteBuf} encoded with the brotli format for {@link HttpContentDecompressor}.
  * <p>
  * Works like {@link BrotliDecoder}, but forwards the decompressed bytes in buffers of at most
- * {@link HttpDecompressionOutput#MAX_BUFFER_SIZE} bytes as soon as they are produced, instead of holding
- * the whole expansion of an input chunk in memory before it is passed on.
+ * {@link HttpDecompressionOutput#MAX_BUFFER_SIZE} bytes (or of at most the configured {@code maxAllocation}, if
+ * smaller) as soon as they are produced, instead of holding the whole expansion of an input chunk in memory
+ * before it is passed on.
  */
 final class HttpBrotliDecoder extends ByteToMessageDecoder {
 
@@ -49,9 +50,21 @@ final class HttpBrotliDecoder extends ByteToMessageDecoder {
         }
     }
 
-    private final HttpDecompressionOutput output = new HttpDecompressionOutput();
+    private final HttpDecompressionOutput output;
     private DecoderJNI.Wrapper decoder;
     private boolean destroyed;
+
+    HttpBrotliDecoder() {
+        this(0);
+    }
+
+    /**
+     * @param maxAllocation maximum size, in bytes, of each decompressed buffer forwarded downstream. Must be
+     *                      &gt;= 0. If zero, {@link HttpDecompressionOutput#MAX_BUFFER_SIZE} is used.
+     */
+    HttpBrotliDecoder(int maxAllocation) {
+        output = new HttpDecompressionOutput(maxAllocation);
+    }
 
     private void forwardOutput(ChannelHandlerContext ctx) {
         ByteBuffer nativeBuffer = decoder.pull();

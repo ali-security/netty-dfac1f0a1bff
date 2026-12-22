@@ -15,6 +15,8 @@
  */
 package io.netty.handler.codec.http;
 
+import static io.netty.util.internal.ObjectUtil.checkPositiveOrZero;
+
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 
@@ -22,9 +24,9 @@ import io.netty.channel.ChannelHandlerContext;
  * Bounded output of the content decoders used by {@link HttpContentDecompressor}.
  * <p>
  * The decoders write the decompressed bytes into the buffer returned by {@link #writableBuffer}. That
- * buffer never grows past {@link #MAX_BUFFER_SIZE} bytes: once it is full it is forwarded to the next
- * handler right away and a new one is allocated, so the whole expansion of an input chunk is never
- * held in memory at once.
+ * buffer never grows past {@link #MAX_BUFFER_SIZE} bytes, or past the configured {@code maxAllocation} if
+ * that is smaller: once it is full it is forwarded to the next handler right away and a new one is
+ * allocated, so the whole expansion of an input chunk is never held in memory at once.
  */
 final class HttpDecompressionOutput {
 
@@ -35,8 +37,27 @@ final class HttpDecompressionOutput {
 
     private static final int MIN_BUFFER_SIZE = 256;
 
+    private final int maxBufferSize;
     private boolean needsRead;
     private ByteBuf buffer;
+
+    /**
+     * Creates an output whose buffers never grow past {@link #MAX_BUFFER_SIZE} bytes.
+     */
+    HttpDecompressionOutput() {
+        this(0);
+    }
+
+    /**
+     * Creates an output whose buffers never grow past {@code maxAllocation} bytes.
+     *
+     * @param maxAllocation maximum size of a single decompressed buffer. Must be &gt;= 0. If zero, or larger
+     *                      than {@link #MAX_BUFFER_SIZE}, {@link #MAX_BUFFER_SIZE} is used.
+     */
+    HttpDecompressionOutput(int maxAllocation) {
+        checkPositiveOrZero(maxAllocation, "maxAllocation");
+        maxBufferSize = maxAllocation == 0 ? MAX_BUFFER_SIZE : Math.min(maxAllocation, MAX_BUFFER_SIZE);
+    }
 
     /**
      * Called by the decoders when they start to decode the next input.
@@ -71,8 +92,8 @@ final class HttpDecompressionOutput {
             buffer = null;
             forward(ctx, buf);
         }
-        int initialCapacity = (int) Math.min(Math.max(preferredSize, MIN_BUFFER_SIZE), MAX_BUFFER_SIZE);
-        buf = ctx.alloc().heapBuffer(initialCapacity, MAX_BUFFER_SIZE);
+        int initialCapacity = (int) Math.min(Math.max(preferredSize, MIN_BUFFER_SIZE), maxBufferSize);
+        buf = ctx.alloc().heapBuffer(initialCapacity, maxBufferSize);
         buffer = buf;
         return buf;
     }
