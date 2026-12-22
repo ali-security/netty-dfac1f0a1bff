@@ -35,6 +35,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.local.LocalAddress;
 import io.netty.channel.local.LocalChannel;
 import io.netty.channel.local.LocalServerChannel;
+import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.DecoderResult;
 import io.netty.handler.codec.EncoderException;
 import io.netty.handler.codec.compression.Brotli;
@@ -50,6 +51,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.api.function.Executable;
 
 import java.nio.charset.StandardCharsets;
 
@@ -64,6 +66,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -985,6 +988,42 @@ public class HttpContentCompressorTest {
         assertTrue(ch.writeOutbound(DefaultLastHttpContent.EMPTY_LAST_CONTENT));
 
         ch.checkException();
+        ch.finishAndReleaseAll();
+    }
+
+    @Test
+    public void testPipelineDepthLimitedByDefault() {
+        final EmbeddedChannel ch = new EmbeddedChannel(new HttpContentCompressor());
+        for (int i = 0; i < HttpContentEncoder.DEFAULT_MAX_PIPELINE_DEPTH; i++) {
+            assertTrue(ch.writeInbound(newRequest()));
+        }
+
+        assertThrows(DecoderException.class, new Executable() {
+            @Override
+            public void execute() {
+                ch.writeInbound(newRequest());
+            }
+        });
+
+        ch.finishAndReleaseAll();
+    }
+
+    @Test
+    public void testPipelineDepthLimitedByConfiguredValue() {
+        // Resolves to (contentSizeThreshold, maxPipelineDepth, CompressionOptions...) via varargs;
+        // there is no fixed-arity 2-int constructor, so the legacy (compressionLevel, windowBits,
+        // memLevel) family cannot be bound here.
+        final EmbeddedChannel ch = new EmbeddedChannel(new HttpContentCompressor(0, 2));
+        assertTrue(ch.writeInbound(newRequest()));
+        assertTrue(ch.writeInbound(newRequest()));
+
+        assertThrows(DecoderException.class, new Executable() {
+            @Override
+            public void execute() {
+                ch.writeInbound(newRequest());
+            }
+        });
+
         ch.finishAndReleaseAll();
     }
 

@@ -1518,6 +1518,17 @@
                   <new>method void io.netty.handler.codec.http.HttpObjectDecoder::clearContentLength()</new>
                   <justification>Security fix: RFC 9112 Transfer-Encoding/Content-Length handling.</justification>
                 </item>
+                <item>
+                  <ignore>true</ignore>
+                  <code>java.annotation.added</code>
+                  <regex>true</regex>
+                  <new>.*io\.netty\.handler\.codec\.spdy\.SpdyHttpDecoder.*</new>
+                  <justification>SpdyHttpDecoder now releases its buffered messages from handlerRemoved(...) instead
+                   of channelInactive(...), so the inherited (and @Skip annotated) ChannelInboundHandlerAdapter
+                   implementation of channelInactive(...) is used again. The method remains callable; only the
+                   ChannelHandlerMask.Skip annotation surfaces, which is an internal event-mask optimization.
+                  </justification>
+                </item>
               </differences>
             </revapi.differences>
           </analysisConfiguration>
