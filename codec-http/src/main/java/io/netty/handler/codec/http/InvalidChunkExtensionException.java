@@ -29,6 +29,7 @@ public final class InvalidChunkExtensionException extends CorruptedFrameExceptio
      * Creates a new instance.
      */
     public InvalidChunkExtensionException() {
+        super("Line Feed must be preceded by Carriage Return when terminating HTTP chunk header lines");
     }
 
     /**
